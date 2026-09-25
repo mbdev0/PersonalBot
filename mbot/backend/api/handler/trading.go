@@ -15,6 +15,7 @@ import (
 	"personal_bot/backend/internal/services/subscription_hub/strategy"
 	"personal_bot/backend/pkg/logger"
 	"strconv"
+	"sync"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -43,7 +44,6 @@ func (th *TradingHandler) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /task/stop/{id}", th.stopTask)
 	mux.HandleFunc("GET /subscribe", th.subscribe)
 	mux.HandleFunc("GET /terminal/{id}", th.openTerminal)
-
 }
 
 func (th *TradingHandler) createTask(w http.ResponseWriter, r *http.Request) {
@@ -233,8 +233,8 @@ func (th *TradingHandler) openTerminal(w http.ResponseWriter, r *http.Request) {
 func (th *TradingHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 	subscribers := make(chan strategy.Subscription, 1000)
 	activeSubs := map[int64]strategy.Subscription{}
+	var wg sync.WaitGroup
 
-	defer close(subscribers)
 	opts := &websocket.AcceptOptions{
 		OriginPatterns: []string{"localhost:5173", "localhost:9245"},
 	}
@@ -254,6 +254,11 @@ func (th *TradingHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 		}
 	}(c)
 
+	wsWriteChan := make(chan dto.StrategyResponse, 1000)
+	defer close(wsWriteChan)
+
+	defer wg.Wait()
+
 	defer func() {
 		for strategyId := range activeSubs {
 			err := th.strategyController.Unsubscribe(strategyId)
@@ -263,14 +268,13 @@ func (th *TradingHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	wsWriteChan := make(chan dto.StrategyResponse, 1000)
-	defer close(wsWriteChan)
-
-	//fan in loop
-	go th.fanIn(subscribers, wsWriteChan)
+	defer close(subscribers)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+
+	//fan in loop
+	go th.fanIn(subscribers, wsWriteChan, &wg)
 
 	//ws write loop
 	go th.writeToWs(ctx, wsWriteChan, c)
@@ -307,6 +311,7 @@ func (th *TradingHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 				th.handleError(ctx, err, resp, c)
 				continue
 			}
+			wg.Add(1)
 			subscribers <- *sub
 			activeSubs[sub.Sub_id] = *sub
 
@@ -319,16 +324,17 @@ func (th *TradingHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 			delete(activeSubs, msg.Id)
 		}
 	}
-
 }
 
-func (th *TradingHandler) fanIn(subscribers <-chan strategy.Subscription, wsWriteChan chan<- dto.StrategyResponse) {
+func (th *TradingHandler) fanIn(subscribers <-chan strategy.Subscription, wsWriteChan chan<- dto.StrategyResponse, wg *sync.WaitGroup) {
 	for sub := range subscribers {
-		go th.readFromSub(sub, wsWriteChan)
+		go th.readFromSub(sub, wsWriteChan, wg)
 	}
 }
 
-func (th *TradingHandler) readFromSub(sub strategy.Subscription, wsWriteChan chan<- dto.StrategyResponse) {
+func (th *TradingHandler) readFromSub(sub strategy.Subscription, wsWriteChan chan<- dto.StrategyResponse, wg *sync.WaitGroup) {
+	defer wg.Done()
+
 	for msg := range sub.SubChan {
 		strategyResponse := dto.StrategyResponse{
 			StrategyMessage: dto.StrategyMessageResponse{
