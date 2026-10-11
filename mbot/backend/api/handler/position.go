@@ -12,6 +12,7 @@ import (
 	"personal_bot/backend/internal/services/subscription_hub/position"
 	"personal_bot/backend/pkg/logger"
 	"strconv"
+	"sync"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -130,17 +131,20 @@ func (ph *PositionHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 		}
 	}(c)
 
+	wsWriteChan := make(chan dto.PositionResponse, 1000)
+	// defer close(wsWriteChan)
+
+	var readers sync.WaitGroup
 	defer func() {
 		for strategyId := range activeSubs {
 			ph.controller.Unsubscribe(strategyId, false)
 		}
+		readers.Wait()
+		close(wsWriteChan)
 	}()
 
-	wsWriteChan := make(chan dto.PositionResponse, 1000)
-	defer close(wsWriteChan)
-
 	//fan in loop
-	go ph.fanIn(subscribers, wsWriteChan)
+	go ph.fanIn(subscribers, wsWriteChan, &readers)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -180,6 +184,7 @@ func (ph *PositionHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 				ph.handleError(ctx, err, resp, c)
 				continue
 			}
+			readers.Add(1)
 			subscribers <- *sub
 			activeSubs[sub.Sub_id] = *sub
 
@@ -191,13 +196,14 @@ func (ph *PositionHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 
 }
 
-func (ph *PositionHandler) fanIn(subscribers <-chan position.Subscription, wsWriteChan chan<- dto.PositionResponse) {
+func (ph *PositionHandler) fanIn(subscribers <-chan position.Subscription, wsWriteChan chan<- dto.PositionResponse, wg *sync.WaitGroup) {
 	for sub := range subscribers {
-		go ph.readFromSub(sub, wsWriteChan)
+		go ph.readFromSub(sub, wsWriteChan, wg)
 	}
 }
 
-func (ph *PositionHandler) readFromSub(sub position.Subscription, wsWriteChan chan<- dto.PositionResponse) {
+func (ph *PositionHandler) readFromSub(sub position.Subscription, wsWriteChan chan<- dto.PositionResponse, wg *sync.WaitGroup) {
+	defer wg.Done()
 	for msg := range sub.SubChan {
 		posResp := dto.PositionResponse{
 			PositionMessage: &msg,

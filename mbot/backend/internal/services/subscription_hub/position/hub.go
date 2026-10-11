@@ -143,7 +143,7 @@ func (sh *SubscriptionHub) cancel(positionId int64) func() {
 	return func() {
 		sub := sh.subscriptions[positionId]
 		sub.cancelCtx()
-		// close(sub.SubChan)
+		close(sub.SubChan)
 		delete(sh.subscriptions, positionId)
 		delete(sh.last, positionId)
 	}
