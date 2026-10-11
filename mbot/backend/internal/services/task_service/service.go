@@ -90,13 +90,14 @@ func (ts *TaskService) UpdateTask(task tasks.Task, patch tasks.TaskPatch) (tasks
 func (ts *TaskService) DeleteTask(id int64) (err error) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	_, ok := ts.tasks[id]
+	t, ok := ts.tasks[id]
 	if !ok {
 		return fmt.Errorf("task not found with id: %d", id)
 	}
 
 	ts.posService.Unsubscribe(id, true)
 	ts.posService.Unsubscribe(id, false)
+	ts.hub.Unsubcribe(t)
 
 	delete(ts.tasks, id)
 	return nil

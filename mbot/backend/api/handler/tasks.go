@@ -13,6 +13,7 @@ import (
 	"personal_bot/backend/internal/services/subscription_hub/task"
 	"personal_bot/backend/pkg/logger"
 	"strconv"
+	"sync"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -221,6 +222,8 @@ func (th *TaskHandler) createAndRunTask(w http.ResponseWriter, r *http.Request) 
 }
 
 func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
+	activeSubs := map[int64]task.Subscription{}
+	var readers sync.WaitGroup
 	subscribers := make(chan task.Subscription, th.bufferSize)
 	defer close(subscribers)
 
@@ -243,11 +246,18 @@ func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 	}(c)
 
 	wsWrite := make(chan tasks.TaskEvent, 1000)
-	defer close(wsWrite)
+	defer func() {
+		for sub := range activeSubs {
+			_ = th.controller.Unsubcribe(sub)
+		}
+		readers.Wait()
+		close(wsWrite)
+	}()
 
 	// read from each subs channels and write to wsWrite channel
 	// writes are threadsafe as channels are built with sync
 	readFromChannel := func(s task.Subscription) {
+		defer readers.Done()
 		for tskEvent := range s.Chan() {
 			select {
 			case wsWrite <- tskEvent:
@@ -284,10 +294,10 @@ func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	//read loop
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	for {
-		var msg *dto.TaskSubscribe
+		var msg dto.TaskSubscribe
 		resp := dto.TaskSubResponse{}
 		err := wsjson.Read(ctx, c, &msg)
 
@@ -316,7 +326,6 @@ func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 			var sub *task.Subscription
 			var err error
 			sub, err = th.controller.Subscribe(msg.Id)
-
 			if err != nil {
 				resp.Error = err.Error()
 				err := wsjson.Write(ctx, c, resp)
@@ -325,12 +334,14 @@ func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 				}
 				continue
 			}
+			readers.Add(1)
+			activeSubs[sub.Id()] = *sub
 			subscribers <- *sub
 
 		case dto.Unsubscribe:
 			var err error
 			err = th.controller.Unsubcribe(msg.Id)
-
+			delete(activeSubs, msg.Id)
 			if err != nil {
 				resp.Error = err.Error()
 				err := wsjson.Write(ctx, c, resp)
