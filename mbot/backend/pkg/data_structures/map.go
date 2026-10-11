@@ -7,7 +7,7 @@ import (
 )
 
 type Map[K comparable, V any] struct {
-	sync.Mutex
+	sync.RWMutex
 
 	m    map[K]V
 	subs map[K][]chan V
@@ -34,6 +34,8 @@ func (m *Map[K, V]) Set(key K, value V) {
 }
 
 func (m *Map[K, V]) Get(key K) (value V, ok bool) {
+	m.RLock()
+	defer m.RUnlock()
 	val, ok := m.m[key]
 	if !ok {
 		return val, false
@@ -43,7 +45,9 @@ func (m *Map[K, V]) Get(key K) (value V, ok bool) {
 }
 
 func (m *Map[K, V]) Delete(key K) {
+	m.Lock()
 	delete(m.m, key)
+	m.Unlock()
 }
 
 func (m *Map[K, V]) WaitForEntry(key K) (val V, ok bool) {

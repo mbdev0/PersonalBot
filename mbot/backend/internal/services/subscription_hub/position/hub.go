@@ -151,8 +151,12 @@ func (sh *SubscriptionHub) cancel(positionId int64) func() {
 
 func (sh *SubscriptionHub) Unsubscribe(positionId int64, isInternalSub bool) {
 	//get the sub if exists
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+
 	pos, ok := sh.subscriptions[positionId]
 	if !ok {
+		sh.mu.Unlock()
 		return
 	}
 
@@ -162,12 +166,10 @@ func (sh *SubscriptionHub) Unsubscribe(positionId int64, isInternalSub bool) {
 		pos.hasClientSub = false
 	}
 	// run the cancel func
-	sh.mu.Lock()
 	//if there are no subscribers on the task
 	if !pos.hasClientSub && !pos.hasInternalSub {
 		pos.cancel()
 	}
-	sh.mu.Unlock()
 }
 
 func (sh *SubscriptionHub) WaitForCreate(id int64) (*position.Position, bool) {
@@ -190,22 +192,24 @@ func (sh *SubscriptionHub) publish(id int64, posMessage *position.PositionMessag
 
 func (sh *SubscriptionHub) PublishPositionUpdate(pos *position.Position) error {
 	//	get position's last message
+	sh.mu.Lock()
 	posMessage, ok := sh.last[pos.PositionId]
 	if !ok {
+		sh.mu.Unlock()
 		return fmt.Errorf("position not found")
 	}
 	//	get mcap
-	sh.mu.Lock()
 	mcap := posMessage.MarketCap
 	if mcap == nil {
+		sh.mu.Unlock()
 		return fmt.Errorf("posMessage.MarketCap was nil")
 	}
+	sh.mu.Unlock()
 
 	//	regenerate profit etc.
 	message := sh.generatePositionMessage(pos, *mcap)
 	message.Message = "Position Update"
 	message.MessageType = position.Update
-	sh.mu.Unlock()
 
 	//	publish
 	sh.publish(pos.PositionId, &message)
@@ -231,10 +235,13 @@ func (sh *SubscriptionHub) PublishPositionCreate(ctx context.Context, p *positio
 
 func (sh *SubscriptionHub) PublishPositionStop(pos *position.Position) error {
 
+	sh.mu.Lock()
 	posMessage, ok := sh.last[pos.PositionId]
 	if !ok {
+		sh.mu.Unlock()
 		return fmt.Errorf("could not find an open position: %d", pos.PositionId)
 	}
+	sh.mu.Unlock()
 
 	message := position.PositionMessage{
 		MessageType:         position.Stopped,

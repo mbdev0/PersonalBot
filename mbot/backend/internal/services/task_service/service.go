@@ -19,7 +19,7 @@ type TaskService struct {
 	repo            *repository.TaskRepository
 	hub             *task.Hub
 	tasks           map[int64]tasks.Task
-	mu              sync.Mutex
+	mu              sync.RWMutex
 	iter            *iterable.Iterable
 	posService      *position.Service
 	rpcGroupService *rpcgroups.Service
@@ -60,11 +60,13 @@ func (ts *TaskService) GetTaskWith(id int64) (tasks.Task, error) {
 func (ts *TaskService) GetTasksWithStrategyId(id int64) []tasks.Task {
 	tasksWithStrategyId := []tasks.Task{}
 
+	ts.mu.RLock()
 	for _, v := range ts.tasks {
 		if v.GetStrategyId() != nil && *v.GetStrategyId() == id {
 			tasksWithStrategyId = append(tasksWithStrategyId, v)
 		}
 	}
+	ts.mu.RUnlock()
 	return tasksWithStrategyId
 }
 

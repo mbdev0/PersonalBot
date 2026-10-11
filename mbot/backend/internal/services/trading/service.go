@@ -401,6 +401,9 @@ func (s *Service) updateSpamTask(task strategies.Task) error {
 }
 
 func (s *Service) Start(id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	task, ok := s.tasks[id]
 	if !ok {
 		return fmt.Errorf("task not found with id: %d", id)

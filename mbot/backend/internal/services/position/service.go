@@ -14,7 +14,7 @@ import (
 
 type Service struct {
 	positions map[int64]*position.Position
-	mu        *sync.Mutex
+	mu        *sync.RWMutex
 	subhub    *position_hub.SubscriptionHub
 	repo      *repository.PositionsRepository
 }
@@ -22,13 +22,15 @@ type Service struct {
 func NewPositionService(subhub *position_hub.SubscriptionHub, positionRepo *repository.PositionsRepository) *Service {
 	return &Service{
 		positions: map[int64]*position.Position{},
-		mu:        &sync.Mutex{},
+		mu:        &sync.RWMutex{},
 		subhub:    subhub,
 		repo:      positionRepo,
 	}
 }
 
 func (s *Service) FindPositionIfExists(token solana.PublicKey, walletAddress solana.PublicKey) (*position.Position, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	for _, value := range s.positions {
 		if value.TokenAddress == token && value.WalletAddress == walletAddress {
 			return value, true
@@ -127,6 +129,8 @@ func (s *Service) ReportSell(ctx context.Context, buyTaskId int64, tokensSold *b
 }
 
 func (s *Service) GetById(id int64) (*position.Position, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	pos, ok := s.positions[id]
 	if !ok {
 		return nil, fmt.Errorf("position not found with id %d", id)
@@ -136,6 +140,8 @@ func (s *Service) GetById(id int64) (*position.Position, error) {
 }
 
 func (s *Service) GetAll() []position.Position {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	allPos := make([]position.Position, len(s.positions))
 
 	var index int
@@ -148,6 +154,9 @@ func (s *Service) GetAll() []position.Position {
 }
 
 func (s *Service) Delete(ctx context.Context, id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if _, ok := s.positions[id]; !ok {
 		return fmt.Errorf("cannot find position with id: %d", id)
 	}
