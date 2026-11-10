@@ -50,6 +50,10 @@ func getCreatedCoinWithBuyData(transaction models.TransactionNotification) (mode
 			continue
 		}
 
+		if instruction.Program != constants.PumpFunProgram {
+			continue
+		}
+
 		instructionData, err := base58.Decode(instruction.Data)
 		if err != nil {
 			logger.Error("Error decoding instruction data", err)
@@ -93,17 +97,35 @@ func createCoinFromInstruction(instruction models.Instruction, instructionData [
 		return coin, err
 	}
 	updateCoinFromDecodedInstruction(&coin, decodedInstruction)
-	assignCoinAddresses(&coin, instruction)
+	err = assignCoinAddresses(&coin, instruction)
+	if err != nil {
+		return coin, err
+	}
 
 	return coin, nil
 }
 
-func assignCoinAddresses(coin *models.Coin, instruction models.Instruction) {
+func assignCoinAddresses(coin *models.Coin, instruction models.Instruction) error {
 	createAccountIDL := pumpfun_idl.GetIdlMap()["create"].AccountMap
 
-	coin.CoinData.TokenAddr = instruction.Accounts[createAccountIDL["mint"]]
-	coin.CoinData.CreatorAddr = instruction.Accounts[createAccountIDL["user"]]
-	coin.CoinData.BondingCurveAddr = instruction.Accounts[createAccountIDL["bondingCurve"]]
+	need := func(name string) (string, error) {
+
+		i, ok := createAccountIDL[name]
+		if !ok || i >= len(instruction.Accounts) {
+			return "", fmt.Errorf("create instruction has %d accounts, %q needs index %d", len(instruction.Accounts), name, i)
+		}
+		return instruction.Accounts[i], nil
+	}
+
+	var err error
+	if coin.CoinData.TokenAddr, err = need("mint"); err != nil {
+		return err
+	}
+	if coin.CoinData.CreatorAddr, err = need("user"); err != nil {
+		return err
+	}
+	coin.CoinData.BondingCurveAddr, err = need("bondingCurve")
+	return err
 }
 
 func getIPFSData(ipfsURL string) (*models.IPFS, error) {
