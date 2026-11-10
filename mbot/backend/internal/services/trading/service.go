@@ -285,6 +285,18 @@ func (s *Service) Update(id int64, task strategies.Task) (strategies.Task, error
 	s.tasks[id] = task
 	task.SetId(id)
 	task.SetTimeCreated(oldTask.GetTimeCreated())
+	task.SetLogger(oldTask.Logger())
+
+	switch n := task.(type) {
+	case *strategies.Buy:
+		if o, ok := oldTask.(*strategies.Buy); ok {
+			n.BuyTaskId, n.PositionId = o.BuyTaskId, o.PositionId
+		}
+	case *strategies.Sell:
+		if o, ok := oldTask.(*strategies.Sell); ok {
+			n.SellTaskId = o.SellTaskId
+		}
+	}
 
 	var err error
 	//any tasks that are precreated, we must update
@@ -495,6 +507,12 @@ func (s *Service) LoadFromDB(ctx context.Context) error {
 		_, err = s.rpcGroupService.Load(ctx, tt.RPCGroupId())
 		if err != nil {
 			logger.Error(err)
+		}
+
+		if tl, err := logger.NewTaskLogger(tt.StrategyTaskId()); err != nil {
+			logger.Error(err)
+		} else {
+			tt.SetLogger(tl)
 		}
 	}
 

@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
 type TaskLogger struct {
 	messages chan string
 	file     string
-	done     chan struct{}
+
+	mu   sync.Mutex
+	done chan struct{}
 }
 
 func logPath(taskId int64) string {
@@ -26,31 +29,39 @@ func NewTaskLogger(taskId int64) (*TaskLogger, error) {
 		return nil, err
 	}
 
-	file, err := os.Create(logPath(taskId))
+	file, err := os.OpenFile(logPath(taskId), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 
-	messagesChan := make(chan string, 100)
+	messagesChan := make(chan string, 1024)
 	tl := TaskLogger{
 		messages: messagesChan,
 		file:     file.Name(),
-		done:     make(chan struct{}),
 	}
 
 	return &tl, nil
 }
 
 func (tl *TaskLogger) Start(ctx context.Context) error {
+	if tl == nil {
+		return fmt.Errorf("task logger hasn't been set")
+	}
+
 	logsFile, err := os.OpenFile(tl.file, os.O_APPEND|os.O_WRONLY, os.ModeAppend)
 	if err != nil {
 		return err
 	}
 
+	done := make(chan struct{})
+	tl.mu.Lock()
+	tl.done = done
+	tl.mu.Unlock()
+
 	go func() {
 		defer logsFile.Close()
-		defer close(tl.done)
+		defer close(done)
 		for {
 			select {
 			case <-ctx.Done():
@@ -74,8 +85,15 @@ const (
 )
 
 func (tl *TaskLogger) write(level LogLevel, msg string) {
+	if tl == nil {
+		return
+	}
+
 	message := fmt.Sprintf("%s | %s | %s", level, time.Now().Format(time.RFC3339), msg)
-	tl.messages <- message
+	select {
+	case tl.messages <- message:
+	default:
+	}
 }
 
 func (tl *TaskLogger) Success(args ...any) {
@@ -120,5 +138,13 @@ func (tl *TaskLogger) TaskSuccess(id int64, args ...any) {
 }
 
 func (tl *TaskLogger) Done() <-chan struct{} {
+	if tl == nil {
+		c := make(chan struct{})
+		close(c)
+		return c
+	}
+
+	tl.mu.Lock()
+	defer tl.mu.Unlock()
 	return tl.done
 }
