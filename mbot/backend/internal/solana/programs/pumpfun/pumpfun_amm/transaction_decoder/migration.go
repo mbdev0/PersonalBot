@@ -40,6 +40,10 @@ func ParseTransactionNotification(ctx context.Context, data []byte, httpClient *
 			continue
 		}
 
+		if inst.ProgramId != constants.PumpFunAMMProgram {
+			continue
+		}
+
 		migrationV1 := []byte{155, 234, 231, 146, 236, 158, 162, 30}
 		migrationV2 := []byte{187, 203, 18, 31, 206, 237, 254, 41}
 

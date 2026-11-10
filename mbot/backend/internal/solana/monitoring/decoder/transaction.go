@@ -50,7 +50,7 @@ func getCreatedCoinWithBuyData(transaction models.TransactionNotification) (mode
 			continue
 		}
 
-		if instruction.Program != constants.PumpFunProgram {
+		if instruction.ProgramId != constants.PumpFunProgram {
 			continue
 		}
 
