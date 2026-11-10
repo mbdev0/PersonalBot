@@ -141,8 +141,6 @@ func (st *SellTask) Retries() uint16 { return st.retries }
 
 func (st *SellTask) RetriesDelayMS() uint32 { return st.retriesDelayMs }
 
-func (st *SellTask) RetryFrom() TaskState { return TxInstructionBuild }
-
 func (st *SellTask) Logger() *logger.TaskLogger { return st.logger }
 
 func (st *SellTask) SetLogger(log *logger.TaskLogger) { st.logger = log }

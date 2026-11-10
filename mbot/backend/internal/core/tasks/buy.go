@@ -140,8 +140,6 @@ func (bt *BuyTask) Retries() uint16 { return bt.retries }
 
 func (bt *BuyTask) RetriesDelayMS() uint32 { return bt.retriesDelayMs }
 
-func (bt *BuyTask) RetryFrom() TaskState { return TxInstructionBuild }
-
 func (bt *BuyTask) Logger() *logger.TaskLogger { return bt.logger }
 
 func (bt *BuyTask) SetLogger(log *logger.TaskLogger) { bt.logger = log }

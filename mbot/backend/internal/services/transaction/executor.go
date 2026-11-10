@@ -40,11 +40,7 @@ func (e *Executor) GetImplementation(ctx context.Context, task tasks.Task) (tran
 func (e *Executor) Execute(ctx context.Context, done chan struct{}, tx transaction.Transaction, task tasks.Task) {
 	defer close(done)
 
-	retries := uint16(0)
-	t, isRetryable := task.(tasks.RetryableTask)
-	if isRetryable {
-		retries = t.Retries()
-	}
+	retries, delay := retryPolicy(task)
 
 	for {
 		state, ok := e.steps[task.State().TaskState]
@@ -55,28 +51,32 @@ func (e *Executor) Execute(ctx context.Context, done chan struct{}, tx transacti
 		}
 
 		// if there is ctx error/ cancellation then we set
-		if err := ctx.Err(); err != nil {
+		if ctx.Err() != nil {
 			e.setStateAndPublish(tasks.TaskCancel, task)
 			return
 		}
 
-		if err := state.Fn(ctx, task, tx); err != nil {
-			if ctx.Err() != nil {
+		err := state.Fn(ctx, task, tx)
+
+		switch {
+		case err == nil:
+			e.setStateAndPublish(state.To, task)
+		case ctx.Err() != nil:
+			e.setStateAndPublish(tasks.TaskCancel, task)
+			return
+		case retries > 0:
+			retries--
+			task.Logger().TaskInformation(task.Id(), "retrying...")
+			select {
+			case <-time.After(delay):
+			case <-ctx.Done():
 				e.setStateAndPublish(tasks.TaskCancel, task)
-			} else {
-				if isRetryable && retries > 0 {
-					t.Logger().TaskInformation(task.Id(), "retrying...")
-					retries--
-					time.Sleep(time.Duration(t.RetriesDelayMS()) * time.Millisecond)
-					e.setStateAndPublish(t.RetryFrom(), task)
-					continue
-				}
-				e.setStateAndPublish(state.OnError, task, err.Error())
+				return
 			}
+		default:
+			e.setStateAndPublish(state.OnError, task, err.Error())
 			return
 		}
-
-		e.setStateAndPublish(state.To, task)
 	}
 }
 func (e *Executor) setStateAndPublish(newState tasks.TaskState, t tasks.Task, errMsg ...string) {
@@ -92,4 +92,11 @@ func (e *Executor) setStateAndPublish(newState tasks.TaskState, t tasks.Task, er
 
 	t.SetState(state)
 	e.publisher.PublishStateChange(t)
+}
+
+func retryPolicy(task tasks.Task) (retries uint16, delay time.Duration) {
+	if t, ok := task.(tasks.RetryableTask); ok {
+		return t.Retries(), time.Duration(t.RetriesDelayMS()) * time.Millisecond
+	}
+	return 0, 0
 }
