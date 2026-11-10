@@ -162,6 +162,9 @@ func (ts *TaskService) Unsubscribe(task tasks.Task) error {
 
 // this will be called once on application load
 func (ts *TaskService) LoadFromDB(ctx context.Context) error {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+
 	tasksFromDb, err := ts.repo.GetAll(ctx)
 	if err != nil {
 		return err

@@ -166,6 +166,9 @@ func (s *Service) Delete(ctx context.Context, id int64) error {
 }
 
 func (s *Service) LoadFromDB(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	positions, err := s.repo.GetAll(ctx)
 	if err != nil {
 		return err

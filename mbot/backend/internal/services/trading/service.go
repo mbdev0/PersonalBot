@@ -479,6 +479,9 @@ func (s *Service) Unsubscribe(taskId int64) {
 
 // loads tasks into memory
 func (s *Service) LoadFromDB(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	ttFromDb, err := s.repo.GetAllTasks(ctx)
 	if err != nil {
 		return err

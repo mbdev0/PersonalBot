@@ -156,7 +156,6 @@ func (sh *SubscriptionHub) Unsubscribe(positionId int64, isInternalSub bool) {
 
 	pos, ok := sh.subscriptions[positionId]
 	if !ok {
-		sh.mu.Unlock()
 		return
 	}
 
