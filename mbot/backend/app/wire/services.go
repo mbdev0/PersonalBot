@@ -86,7 +86,7 @@ func WireServicesAndLaunchServer(mainCtx context.Context, db *sql.DB) (*http.Ser
 
 	walletController := controller.NewWalletController(walletService)
 	tradingController := controller.NewStrategyController(tradingService, walletService, rpcGroupService)
-	taskController := controller.NewTaskController(taskService, walletService, rpcGroupService)
+	taskController := controller.NewTaskController(taskService, walletService, rpcGroupService, tradingService)
 	positionController := controller.NewPositionController(positionService)
 
 	tradingHandler := http.StripPrefix("/api/trading", handler.NewTradingHandler(tradingController))

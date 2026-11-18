@@ -21,11 +21,12 @@ type TaskController struct {
 	TradingService  *trading.Service
 }
 
-func NewTaskController(ts *taskservice.TaskService, walletService *wallet.Service, rpcGroupService *rpcgroups.Service) *TaskController {
+func NewTaskController(ts *taskservice.TaskService, walletService *wallet.Service, rpcGroupService *rpcgroups.Service, tradingService *trading.Service) *TaskController {
 	return &TaskController{
 		TaskService:     ts,
 		WalletService:   walletService,
 		RPCGroupService: rpcGroupService,
+		TradingService:  tradingService,
 	}
 }
 
