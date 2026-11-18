@@ -68,20 +68,20 @@ func (pmm *PumpfunAMMMarketCapMonitor) StreamMarketCap(ctx context.Context) <-ch
 		tokenAccount = poolData.PoolQuoteTokenAccount
 	}
 
-	streamWsol, err := pmm.datastream.SubscribeToAccountStream(pmm.ws, wsolAccount.String())
+	streamWsol, unsubWsol, err := pmm.datastream.SubscribeToAccountStream(pmm.ws, wsolAccount.String())
 	if err != nil {
 		logger.Error(err)
 		return nil
 	}
-	streamToken, err := pmm.datastream.SubscribeToAccountStream(pmm.ws, tokenAccount.String())
+	streamToken, unsubToken, err := pmm.datastream.SubscribeToAccountStream(pmm.ws, tokenAccount.String())
 	if err != nil {
 		logger.Error(err)
 		return nil
 	}
 
 	cleanup := func() {
-		pmm.datastream.Unsubscribe(pmm.ws, wsolAccount.String())
-		pmm.datastream.Unsubscribe(pmm.ws, tokenAccount.String())
+		unsubWsol()
+		unsubToken()
 	}
 
 	cache := map[uint64]*PoolPair{}

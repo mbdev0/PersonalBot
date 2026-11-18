@@ -32,11 +32,8 @@ func NewPumpfunNativeCoinCreation(wsUrl string, httpClient *rpc.Client, filters 
 }
 
 func (pn *PumpfunNativeCoinCreation) StreamCoinCreations(ctx context.Context) chan models.Coin {
-	cleanup := func() {
-		pn.datastream.Unsubscribe(pn.wsUrl, pn.monitoringAddress)
-	}
 
-	return streamUtils.Stream[models.Coin](ctx, pn.monitoringAddress, pn.wsUrl, pn.datastream.SubscribeToTransaction, pn.parseTransactionForCoin, cleanup)
+	return streamUtils.Stream[models.Coin](ctx, pn.monitoringAddress, pn.wsUrl, pn.datastream.SubscribeToTransaction, pn.parseTransactionForCoin)
 }
 
 func (pn *PumpfunNativeCoinCreation) parseTransactionForCoin(data []byte) (*models.Coin, error) {

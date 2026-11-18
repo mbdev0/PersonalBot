@@ -36,14 +36,9 @@ func (paccm *PumpfunAMMCoinCreationMonitor) StreamCoinCreation(ctx context.Conte
 		return transactiondecoder.ParseTransactionNotification(ctx, b, paccm.httpClient, paccm.filters)
 	}
 
-	cleanup := func() {
-		paccm.datastream.Unsubscribe(paccm.wsUrl, paccm.monitoringAddress)
-	}
-
 	return stream.Stream[models.Coin](ctx,
 		paccm.monitoringAddress, paccm.wsUrl,
 		paccm.datastream.SubscribeToTransaction,
 		parser,
-		cleanup,
 	)
 }
