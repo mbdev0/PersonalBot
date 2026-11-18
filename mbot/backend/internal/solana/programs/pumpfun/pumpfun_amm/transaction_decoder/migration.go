@@ -40,7 +40,7 @@ func ParseTransactionNotification(ctx context.Context, data []byte, httpClient *
 			continue
 		}
 
-		if inst.ProgramId != constants.PumpFunAMMProgram {
+		if inst.ProgramId != constants.PumpFunProgram {
 			continue
 		}
 
