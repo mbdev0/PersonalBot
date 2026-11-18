@@ -91,13 +91,21 @@ func getCreatedCoinWithBuyData(transaction models.TransactionNotification) (mode
 func createCoinFromInstruction(instruction models.Instruction, instructionData []byte) (models.Coin, error) {
 	coin := models.Coin{}
 
+	discriminator := instructionData[:8]
+	createVersion := ""
+	if bytes.Equal(discriminator, constants.CreateInstructionDiscriminator[:]) {
+		createVersion = "create"
+	} else if bytes.Equal(discriminator, constants.CreateV2InstructionDiscriminator[:]) {
+		createVersion = "create_v2"
+	}
+
 	decodedInstruction, err := decodeCreateInstruction(instructionData)
 	if err != nil {
 		logger.Error("Error decoding create instruction ", err)
 		return coin, err
 	}
 	updateCoinFromDecodedInstruction(&coin, decodedInstruction)
-	err = assignCoinAddresses(&coin, instruction)
+	err = assignCoinAddresses(&coin, instruction, createVersion)
 	if err != nil {
 		return coin, err
 	}
@@ -105,8 +113,8 @@ func createCoinFromInstruction(instruction models.Instruction, instructionData [
 	return coin, nil
 }
 
-func assignCoinAddresses(coin *models.Coin, instruction models.Instruction) error {
-	createAccountIDL := pumpfun_idl.GetIdlMap()["create"].AccountMap
+func assignCoinAddresses(coin *models.Coin, instruction models.Instruction, createVersion string) error {
+	createAccountIDL := pumpfun_idl.GetIdlMap()[createVersion].AccountMap
 
 	need := func(name string) (string, error) {
 
@@ -124,7 +132,7 @@ func assignCoinAddresses(coin *models.Coin, instruction models.Instruction) erro
 	if coin.CoinData.CreatorAddr, err = need("user"); err != nil {
 		return err
 	}
-	coin.CoinData.BondingCurveAddr, err = need("bondingCurve")
+	coin.CoinData.BondingCurveAddr, err = need("bonding_curve")
 	return err
 }
 
