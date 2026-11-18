@@ -2,6 +2,7 @@ package cryptostates
 
 import (
 	"context"
+	"fmt"
 	"personal_bot/backend/internal/core/constants"
 	notifierModel "personal_bot/backend/internal/core/notifier"
 	positionModel "personal_bot/backend/internal/core/position"
@@ -116,6 +117,12 @@ func notifyBuy(t *tasks.BuyTask, transaction transaction.Transaction, tokenAmoun
 		logger.Error(err)
 	}
 
+	if t.StrategyId == nil {
+		t.Logger().TaskError(t.Id(), fmt.Errorf("strategy id not set for task"))
+		logger.Error("strategy id not set for task")
+		return
+	}
+
 	tradingTask, err := deps.TradingService.GetBy(*t.StrategyId)
 	if err != nil {
 		t.Logger().TaskError(t.Id(), err)
@@ -155,10 +162,7 @@ func notifySell(t *tasks.SellTask, transaction transaction.Transaction, pos *pos
 
 	if pos.TokenRemaining == nil {
 		logger.Information("tokens remaning is nil")
-		// logger.Information(*pos)
-		if pos != nil {
-			t.Logger().Information(t.Id(), *pos)
-		}
+		t.Logger().Information(t.Id(), *pos)
 
 	}
 
