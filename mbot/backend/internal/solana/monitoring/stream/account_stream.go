@@ -11,7 +11,18 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+// StartGeyserStreamAccountInfo streams the account and reconnects whenever the connection drops,
+// it only returns once ctx is cancelled
+func StartGeyserStreamAccountInfo(ctx context.Context, address, wsUrl string, accountinfoChan chan<- []byte) error {
+	return reconnect(ctx, "account", func() error {
+		return GeyserStreamAccountInfo(ctx, address, wsUrl, accountinfoChan)
+	})
+}
+
 func GeyserStreamAccountInfo(ctx context.Context, address, wsUrl string, accountinfoChan chan<- []byte) error {
+	// stops the ping goroutine once this connection is done
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	ws, err := retry.DoWithData(
 		func() (*websocket.Conn, error) {
@@ -25,6 +36,13 @@ func GeyserStreamAccountInfo(ctx context.Context, address, wsUrl string, account
 	if err != nil {
 		return err
 	}
+
+	defer func(ws *websocket.Conn, code websocket.StatusCode, reason string) {
+		err := ws.Close(code, reason)
+		if err != nil {
+			logger.Error(err.Error())
+		}
+	}(ws, websocket.StatusNormalClosure, "websocket closed")
 
 	ws.SetReadLimit(constants.WebSocketReadLimit)
 
@@ -71,6 +89,10 @@ func GeyserStreamAccountInfo(ctx context.Context, address, wsUrl string, account
 			return err
 		}
 
-		accountinfoChan <- raw
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case accountinfoChan <- raw:
+		}
 	}
 }

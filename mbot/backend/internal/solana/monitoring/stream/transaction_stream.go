@@ -12,18 +12,12 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+// StartGeyserTransactionStream streams the program's transactions and reconnects whenever the
+// connection drops, it only returns once ctx is cancelled
 func StartGeyserTransactionStream(ctx context.Context, program, wsUrl string, transactionChan chan<- []byte) error {
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-			err := GeyserStreamTransactions(ctx, transactionChan, program, wsUrl)
-			if err != nil {
-				return err
-			}
-		}
-	}
+	return reconnect(ctx, "transaction", func() error {
+		return GeyserStreamTransactions(ctx, transactionChan, program, wsUrl)
+	})
 }
 
 func GeyserStreamTransactions(ctx context.Context, transactionChan chan<- []byte, program, wsUrl string) error {

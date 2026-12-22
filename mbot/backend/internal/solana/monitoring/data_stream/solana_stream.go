@@ -38,7 +38,7 @@ func (ss *SolanaStream) SubscribeToTransaction(wsurl, program string) (out <-cha
 }
 
 func (ss *SolanaStream) SubscribeToAccountStream(wsurl, account string) (out <-chan []byte, unsub func(), err error) {
-	return ss.subscribeToStream(wsurl, account, stream.GeyserStreamAccountInfo)
+	return ss.subscribeToStream(wsurl, account, stream.StartGeyserStreamAccountInfo)
 }
 
 func (ss *SolanaStream) subscribeToStream(wsurl, account string, subFunc SubFunc) (out <-chan []byte, unsub func(), err error) {
