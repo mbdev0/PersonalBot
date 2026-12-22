@@ -10,7 +10,6 @@ import (
 	"personal_bot/backend/api/controller"
 	"personal_bot/backend/api/dto"
 	"personal_bot/backend/internal/core/tasks"
-	"personal_bot/backend/internal/services/subscription_hub/task"
 	"personal_bot/backend/pkg/logger"
 	"strconv"
 	"sync"
@@ -21,14 +20,12 @@ import (
 
 type TaskHandler struct {
 	controller *controller.TaskController
-	bufferSize int
 }
 
 func NewTaskHandler(controller *controller.TaskController) http.Handler {
 	mux := http.NewServeMux()
 	taskHandler := &TaskHandler{controller: controller}
 	taskHandler.registerRoutes(mux)
-	taskHandler.bufferSize = 1000
 
 	return mux
 }
@@ -222,10 +219,8 @@ func (th *TaskHandler) createAndRunTask(w http.ResponseWriter, r *http.Request) 
 }
 
 func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
-	activeSubs := map[int64]task.Subscription{}
+	activeSubs := map[int64]func(){}
 	var readers sync.WaitGroup
-	subscribers := make(chan task.Subscription, th.bufferSize)
-	defer close(subscribers)
 
 	opts := &websocket.AcceptOptions{
 		OriginPatterns: []string{"localhost:5173", "localhost:9245"},
@@ -247,8 +242,8 @@ func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 
 	wsWrite := make(chan tasks.TaskEvent, 1000)
 	defer func() {
-		for sub := range activeSubs {
-			_ = th.controller.Unsubcribe(sub)
+		for _, unsub := range activeSubs {
+			unsub()
 		}
 		readers.Wait()
 		close(wsWrite)
@@ -256,9 +251,9 @@ func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 
 	// read from each subs channels and write to wsWrite channel
 	// writes are threadsafe as channels are built with sync
-	readFromChannel := func(s task.Subscription) {
+	readFromChannel := func(c <-chan tasks.TaskEvent) {
 		defer readers.Done()
-		for tskEvent := range s.Chan() {
+		for tskEvent := range c {
 			select {
 			case wsWrite <- tskEvent:
 			default:
@@ -267,13 +262,6 @@ func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-
-	//fan in loop
-	go func() {
-		for sub := range subscribers {
-			go readFromChannel(sub)
-		}
-	}()
 
 	//ws loop
 	go func() {
@@ -323,9 +311,16 @@ func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 
 		switch msg.Type {
 		case dto.Subscribe:
-			var sub *task.Subscription
-			var err error
-			sub, err = th.controller.Subscribe(msg.Id)
+			if _, ok := activeSubs[msg.Id]; ok {
+				resp.Error = fmt.Sprintf("already subscribed to task %d", msg.Id)
+				err := wsjson.Write(ctx, c, resp)
+				if err != nil {
+					logger.Error("error whilst trying to write to WS, error: " + err.Error())
+				}
+				continue
+			}
+
+			sub, unsub, err := th.controller.Subscribe(msg.Id)
 			if err != nil {
 				resp.Error = err.Error()
 				err := wsjson.Write(ctx, c, resp)
@@ -334,22 +329,22 @@ func (th *TaskHandler) subscribe(w http.ResponseWriter, r *http.Request) {
 				}
 				continue
 			}
+			activeSubs[msg.Id] = unsub
 			readers.Add(1)
-			activeSubs[sub.Id()] = *sub
-			subscribers <- *sub
+			go readFromChannel(sub)
 
 		case dto.Unsubscribe:
-			var err error
-			err = th.controller.Unsubcribe(msg.Id)
-			delete(activeSubs, msg.Id)
-			if err != nil {
-				resp.Error = err.Error()
+			unsub, ok := activeSubs[msg.Id]
+			if !ok {
+				resp.Error = fmt.Sprintf("no active subs with the ID %d", msg.Id)
 				err := wsjson.Write(ctx, c, resp)
 				if err != nil {
 					logger.Error("error whilst trying to write to WS, error: " + err.Error())
 				}
 				continue
 			}
+			unsub()
+			delete(activeSubs, msg.Id)
 		default:
 			resp.Error = "message type wasn't 'Subscribe' or 'Unsubscribe"
 			err := wsjson.Write(ctx, c, resp)

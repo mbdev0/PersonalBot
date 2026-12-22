@@ -77,13 +77,8 @@ func (s *Strategy) syncStateAndMessage(ctx context.Context, taskId int64, strate
 		strategyTask.Logger().Error(err)
 		return err
 	}
-	sub, err := s.taskHub.Subscribe(task)
-	if err != nil {
-		logger.Error(err)
-		strategyTask.Logger().Error(err)
-		return err
-	}
-	defer s.taskHub.Unsubcribe(task)
+	sub, unsub := s.taskHub.Subscribe(task)
+	defer unsub()
 
 	for {
 		select {
@@ -91,7 +86,7 @@ func (s *Strategy) syncStateAndMessage(ctx context.Context, taskId int64, strate
 			strategyTask.SetStrategyState(string(strategies.CANCELLED))
 			s.strategyHub.PublishStateUpdate(strategyTask.StrategyTaskId(), strategyTask.StrategyState())
 			return ctx.Err()
-		case msg, ok := <-sub.Chan():
+		case msg, ok := <-sub:
 			if !ok {
 				return nil
 			}

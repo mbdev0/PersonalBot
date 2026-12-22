@@ -8,7 +8,6 @@ import (
 	"personal_bot/backend/internal/core/tasks"
 	"personal_bot/backend/internal/core/wallets"
 	rpcgroups "personal_bot/backend/internal/services/rpc_groups"
-	"personal_bot/backend/internal/services/subscription_hub/task"
 	taskservice "personal_bot/backend/internal/services/task_service"
 	"personal_bot/backend/internal/services/trading"
 	"personal_bot/backend/internal/services/wallet"
@@ -200,30 +199,14 @@ func (tc *TaskController) CreateAndRunTask(ctx context.Context, task dto.Request
 	return tc.TransitionTask(createdTask.Id(), dto.Run)
 }
 
-func (tc *TaskController) Subscribe(id int64) (*task.Subscription, error) {
+func (tc *TaskController) Subscribe(id int64) (<-chan tasks.TaskEvent, func(), error) {
 	task, err := tc.TaskService.GetTaskWith(id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	c, err := tc.TaskService.Subscribe(task)
-	if err != nil {
-		return nil, err
-	}
-	return c, nil
-}
-
-func (tc *TaskController) Unsubcribe(id int64) error {
-	task, err := tc.TaskService.GetTaskWith(id)
-	if err != nil {
-		return err
-	}
-
-	err = tc.TaskService.Unsubscribe(task)
-	if err != nil {
-		return err
-	}
-	return nil
+	c, unsub := tc.TaskService.Subscribe(task)
+	return c, unsub, nil
 }
 
 func (tc *TaskController) TestEP() string {

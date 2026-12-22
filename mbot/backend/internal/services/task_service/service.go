@@ -99,7 +99,7 @@ func (ts *TaskService) DeleteTask(id int64) (err error) {
 
 	ts.posService.Unsubscribe(id, true)
 	ts.posService.Unsubscribe(id, false)
-	ts.hub.Unsubcribe(t)
+	ts.hub.Remove(t)
 
 	delete(ts.tasks, id)
 	return nil
@@ -144,20 +144,8 @@ func (ts *TaskService) StopTask(id int64) error {
 	return nil
 }
 
-func (ts *TaskService) Subscribe(task tasks.Task) (*task.Subscription, error) {
-	c, err := ts.hub.Subscribe(task)
-	if err != nil {
-		return nil, err
-	}
-	return c, nil
-}
-
-func (ts *TaskService) Unsubscribe(task tasks.Task) error {
-	err := ts.hub.Unsubcribe(task)
-	if err != nil {
-		return err
-	}
-	return nil
+func (ts *TaskService) Subscribe(task tasks.Task) (<-chan tasks.TaskEvent, func()) {
+	return ts.hub.Subscribe(task)
 }
 
 // this will be called once on application load
